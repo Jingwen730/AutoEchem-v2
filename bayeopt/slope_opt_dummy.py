@@ -1,0 +1,274 @@
+# Required for Dragonfly (note: ignore Fortran warning)
+import numpy as np
+from argparse import Namespace
+from dragonfly import load_config
+from dragonfly.exd import domains
+from dragonfly.exd.experiment_caller import CPFunctionCaller, CPMultiFunctionCaller
+from dragonfly.opt.gp_bandit import CPGPBandit
+from dragonfly.opt.multiobjective_gp_bandit import CPMultiObjectiveGPBandit
+from dragonfly.exd.worker_manager import SyntheticWorkerManager
+
+# Utilities
+import pandas as pd
+import math
+import csv
+import matplotlib.pyplot as plt # for plotting
+from scipy.interpolate import UnivariateSpline
+ks=0.8# cm/s
+pH = np.arange(0, 14, 0.1)
+plt.xlim([0, 14])
+plt.ylim([-2.5, 0.5])
+pKa1 = 1.9
+pKa2 = 9.1
+Ka1 = 10 ** -pKa1
+Ka2 = 10 ** -pKa2
+c_H = 10 ** -pH
+kapp = ks * (1 + c_H * (Ka1 * Ka2) ** -0.5) * ((1 + c_H / Ka1) ** -0.5) * ((1 + c_H / Ka2) ** -0.5)
+plt.plot(pH, np.log10(kapp), label='Laviron model')
+plt.plot(pH[:-1], np.diff(np.log10(kapp))/np.diff(pH)[1], label='dy/dx (slope)')
+plt.xlabel('pH')
+plt.ylabel('log10(k/(cm s^-1))')
+plt.legend()
+plt.tight_layout()
+plt.savefig('./bayeopt/Dummy-laviron-model.jpg')
+plt.show()
+
+def dummy_get_k(ph):
+    c_H = 10 ** -ph
+    k = ks * (1 + c_H * (Ka1 * Ka2) ** -0.5) * ((1 + c_H / Ka1) ** -0.5) * ((1 + c_H / Ka2) ** -0.5)
+    return k
+
+def dummy_get_slope(ph):
+    k = dummy_get_k(ph)
+
+k_list = []
+for ph in [1, 3, 5, 7, 9, 11]:
+    k_list = np.append(k_list, dummy_get_k(ph))
+
+uvs = UnivariateSpline([1,3,5,7,9,11], k_list, s=0.01)            # s 的取值见下面说明
+xs = np.linspace(1, 11, 1000)
+plt.plot([1,3,5,7,9,11],k_list, 'ro')
+plt.plot(xs, uvs(xs))
+plt.show()
+# for comparison:
+plt.plot(pH, np.log10(kapp), label='Laviron model')
+plt.plot(xs, np.log10(uvs(xs)), 'g', lw=3)
+plt.plot([1,3,5,7,9,11], np.log10(k_list), 'ro')
+plt.show()
+
+didh4 = (uvs(0.7001) - uvs(0.7000)) / 0.0001     # 求在 x = 0.7000 附近的导数
+
+#%%
+from scipy.interpolate import make_interp_spline
+spl = make_interp_spline([1,3,5,7,9,11], k_list)
+plt.plot(pH, np.log10(kapp), label='Laviron model')
+plt.plot(xs, np.log10(spl(xs)), 'g', lw=3)
+plt.plot([1,3,5,7,9,11], np.log10(k_list), 'ro')
+#plt.show()
+plt.plot(pH[:-1], np.diff(np.log10(kapp))/np.diff(pH)[1], label='dy/dx (slope)')
+plt.plot(xs[:-1], np.diff(np.log10(spl(xs)))/np.diff(xs)[1], label='fitted slope')
+plt.legend()
+plt.xlabel('pH')
+plt.ylabel('log10(k/(cm s^-1))')
+plt.legend()
+plt.tight_layout()
+plt.savefig('./bayeopt/Dummy-interp_spline.jpg')
+plt.show()
+
+#%% if everytime I just maximize the slope and add this point to measured pH list:
+pH_list = [1,3,5,7,9,11]
+k_list = []
+for ph in pH_list:
+    k_list = np.append(k_list, dummy_get_k(ph))
+xs = np.linspace(1, 11, 1000)
+while len(pH_list)<20:
+    next_pt = xs[np.argmax(np.diff(np.log10(spl(xs))))]
+    k_list = np.append(k_list, dummy_get_k(next_pt))
+    pH_list = np.append(pH_list, next_pt)
+    pH_list1 = sorted(pH_list)
+    Z = [x for _,x in sorted(zip(pH_list, k_list))]
+    spl = make_interp_spline(pH_list1, Z)
+    plt.figure()
+    plt.plot(pH, np.log10(kapp), label='Laviron model')
+    plt.plot(pH_list, np.log10(k_list),'ro', label='Measured')
+    plt.plot(xs, np.log10(spl(xs)), 'g', lw=3, label='Smoothedline')
+    plt.plot(pH[:-1], np.diff(np.log10(kapp))/np.diff(pH)[1], label='dy/dx (slope)')
+    plt.plot(xs[:-1], np.diff(np.log10(spl(xs)))/np.diff(xs)[1], label='fitted slope')
+    plt.legend()
+    plt.xlabel('pH')
+    plt.ylabel('log10(k/(cm s^-1))')
+    plt.legend()
+    plt.title(f'Total {len(pH_list)} points measured')
+    plt.tight_layout()
+    plt.savefig(f'./bayeopt/Rightside_Dummy_{len(pH_list)}points-max.jpg')
+    plt.show()
+    plt.cla()
+
+#%% Bayesian opt framework
+# Define variables
+variables = [   {'name': 'pH', 'type': 'float',  'min': 0, 'max': 14}, # continuous
+                ]
+
+# Create domain from variables
+config_params = {'domain': variables}
+config = load_config(config_params)
+# User settings
+num_init = 6 # number of initialization experiments
+num_total = 16 # number of total experiments to perform
+batch_size = 1 # number of new experiments you want to query at each iteration
+
+# Specify algorithm settings
+options = Namespace(
+    build_new_model_every = batch_size,           # set to batch size
+    init_capital = num_init-1,                    # number of initialization experiments (-1 is included since Dragonfly generates n+1 expts)
+    gpb_hp_tune_criterion = 'ml-post_sampling',   # Criterion for tuning GP hyperparameters. Options: 'ml-post_sampling' (algorithm default), 'ml', 'post_sampling'.
+    )
+
+# Create optimizer object
+func_caller = CPFunctionCaller(None, config.domain, domain_orderings=config.domain_orderings)
+opt = CPGPBandit(func_caller, 'default', ask_tell_mode=True, options=options)
+
+# ------------ Initialization phase ------------
+
+opt.initialise() # this generates initialization points
+init_expts = opt.ask(num_init) # get all initialization points
+
+# Note: To provide your own initialization data to the algorithm,
+# execute the above 2 lines (which clear the initial experiments generated by the algorithm)
+# and return as many data points as you want in the for loop below.
+
+# Run each experiment
+init_expts = sorted(init_expts)
+for x in init_expts: # x is a list of conditions
+    y = -dummy_get_k(x[0]) # simulate reaction
+    opt.tell([(x, y)]) # return result to algorithm
+    opt.step_idx += 1 # increment experiment number
+    print("expt #:", opt.step_idx, ", x:", x, ", y:", y)
+
+# Update model using results
+opt._build_new_model() # key line! update model using prior results
+opt._set_next_gp() # key line! set next GP
+
+#%% refinement
+while opt.step_idx < num_total:
+
+    # Get a new batch of experiments
+    batch = []
+    for i in range(batch_size):
+        x = opt.ask()
+        batch.append(x)
+
+    # Run each experiment
+    for x in batch:
+        y = -dummy_get_k(x[0])
+        opt.tell([(x, y)])
+        opt.step_idx += 1
+        print("expt #:", opt.step_idx, ", x:", x, ", y:", y)
+
+    # Update model
+    opt._build_new_model()
+    opt._set_next_gp()
+print('Max experiments reached')
+
+# ------------ Plot results ------------
+
+# Note: The opt object stores the results (opt.history.query_true_vals and opt.history.query_points)
+
+yield_vals = np.array(opt.history.query_true_vals)
+expt_num = np.arange(1,yield_vals.size+1)
+plt.figure()
+plt.plot(expt_num, -yield_vals, 'o-', markersize=10)
+plt.xlabel("Expt #", fontsize=20)
+plt.ylabel("kobs", fontsize=20)
+plt.xticks(fontsize=18)
+plt.yticks(fontsize=18)
+
+plt.show()
+
+#%% use GP and AF=slope:
+from sklearn.gaussian_process import GaussianProcessRegressor
+from warnings import catch_warnings
+from warnings import simplefilter
+
+model = GaussianProcessRegressor()
+
+pH_list = [1,3,5,7,9,11]
+k_list = []
+for ph in pH_list:
+    k_list = np.append(k_list, np.log10(dummy_get_k(ph)))
+model.fit(np.array(pH_list).reshape(-1,1),np.array(k_list).reshape(-1,1))
+
+
+# probability of improvement acquisition function
+def surrogate(model, X):
+    # catch any warning generated when making a prediction
+    with catch_warnings():
+        # ignore generated warnings
+        simplefilter("ignore")
+        return model.predict(X, return_std=True)
+
+def acquisition(X, Xsamples, model):
+    # calculate the best surrogate score found so far
+    yhat, _ = surrogate(model, X)
+    # calculate mean and stdev via surrogate function, calculate the slope
+    mu, std = surrogate(model, Xsamples)
+    slope = np.diff(mu)/0.01
+    return slope
+#%%
+# optimize the acquisition function
+def opt_acquisition(X, y, model, option='max'):
+    # random search, generate random samples
+    Xsamples = np.arange(0, 14, 0.01)
+    Xsamples = Xsamples.reshape(len(Xsamples), 1)
+    # calculate the acquisition function for each sample
+    scores = acquisition(X, Xsamples, model)
+    # locate the index of the largest scores
+    if option =='max':
+        ix = np.argmax(scores)
+    else:
+        ix = np.argmin(scores)
+    return Xsamples[ix, 0]
+#%%
+def plot_gp(X, y, model, title):
+    plt.figure(figsize=(5,6))
+    plt.subplot(2,1, 1)
+    plt.plot(X, y, 'ro')
+    xs = np.linspace(0, 14, 1000)
+    ys, y_std = model.predict(xs.reshape(-1, 1), return_std=True)
+    plt.plot(xs, ys, 'g')
+    plt.errorbar(xs, ys, y_std, ecolor='g', alpha=0.1)
+    plt.xlabel('pH')
+    plt.ylabel('log10(kobs)')
+    plt.title(title)
+    plt.tight_layout()
+    plt.subplot(2, 1, 2)
+    plt.plot(xs[:-1], np.diff(ys)/np.diff(xs)[0])
+    plt.xlabel('pH')
+    plt.ylabel('slope of log10(kobs)')
+    plt.tight_layout()
+    plt.savefig(f"{title}.png")
+    plt.show()
+#%%
+X,y =np.array(pH_list).reshape(-1,1),np.array(k_list).reshape(-1,1)
+model.fit(X, y)
+# plot before hand
+plot_gp(X, y, model,'Initialization')
+# perform the optimization process
+for i in range(20):
+    # select the next point to sample
+    if i < 10:
+        condition='max'
+    else:
+        condition='min'
+    x = opt_acquisition(X, y, model,condition)
+    # sample the point
+    actual = np.log10(dummy_get_k(x))
+    # summarize the finding
+    est, _ = surrogate(model, [[x]])
+    print('>x=%.3f, f()=%3f, actual=%.3f' % (x, est, actual))
+    # add the data to the dataset
+    X = np.vstack((X, [[x]]))
+    y = np.vstack((y, [[actual]]))
+    # update the model
+    model.fit(X, y)
+    plot_gp(X, y, model, f'Refine-{i}-{condition}-slope')
