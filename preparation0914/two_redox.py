@@ -12,49 +12,73 @@ from collections import defaultdict
 from scipy.signal import find_peaks, find_peaks_cwt, peak_prominences, savgol_filter
 plt.rcParams["figure.figsize"] = (5, 4)
 #%%
-columns=['pH','scan_rate', 'E_c_1', 'E_a_1', 'delE1','E_c_2', 'E_a_2', 'delE2']
-df = pd.DataFrame(columns=columns)
 
+def find_peaks_highest_prominence(y, num=None):
+    peaks, _ = find_peaks(y)
+    # Calculate the prominences of the peaks
+    prominences = peak_prominences(y, peaks)[0]
+    # Create a list of peak indices sorted by prominence
+    sorted_peak_indices = np.argsort(prominences)[::-1]
+    # Select the two peaks with the largest prominences
+    if num:
+        top_peak_indices = sorted_peak_indices[:num]
+    else:
+        top_peak_indices = sorted_peak_indices
+    # Get the prominence values of the top two peaks
+    top_prominences = prominences[top_peak_indices]
+    # Get the corresponding x-values for the top two peaks
+    x_top_peaks = peaks[top_peak_indices]
+    return x_top_peaks, top_prominences
 
 # read the redox against scan rate for each pH
-def find_two_redox(filename, filepath):
+def find_redox(filename, filepath, event_num=2, sr=None):
 
     data = pstat.LoadCV(filename, folder=filepath, model='chi760e')
-    x = data.E[np.where(data.E == data.E[0])[0][-2]:np.where(data.E == data.E[0])[0][-1]]
-    y = data.i[np.where(data.E == data.E[0])[0][-2]:np.where(data.E == data.E[0])[0][-1]]
-    x_1 = x[:np.argmin(x)]
-    x_2 = x[np.argmin(x):]
-    filtered1 = savgol_filter(y.reshape(-1), 101, 2)  # looks like savgol filter can do a good enough job
-    y_2 = filtered1[np.argmin(x):]
-    y_1 = filtered1[:np.argmin(x)]
+    voltage = data.E[np.where(data.E == data.E[0])[0][-2]:np.where(data.E == data.E[0])[0][-1]]
+    current = data.i[np.where(data.E == data.E[0])[0][-2]:np.where(data.E == data.E[0])[0][-1]]
+    x_1 = voltage[:np.argmin(voltage)]
+    x_2 = voltage[np.argmin(voltage):]
+    filtered1 = savgol_filter(current.reshape(-1), 101, 2)  # looks like savgol filter can do a good enough job
+    y_2 = filtered1[np.argmin(voltage):]
+    y_1 = filtered1[:np.argmin(voltage)]
     background_c = (y_1[0] - y_1[-1]) / (x_1[0] - x_1[-1]) * (x_1 - x_1[0]) + y_1[0]
     background_a = (y_2[0] - y_2[-1]) / (x_2[0] - x_2[-1]) * (x_2 - x_2[0]) + y_2[0]
-    p_c, c = find_peaks(-y_1+background_c, width=20, prominence=abs(min(y_1)-max(y_1))/200)
-    p_a, a = find_peaks(y_2, width=20,distance=100, prominence=abs(min(y_2)-max(y_2))/50)
-    plt.plot(x_1[p_c], y_1[p_c], 'x', label=sorted(x_1[p_c].tolist()))
-    plt.plot(x_1, y_1)
-    plt.plot(x_2[p_a], y_2[p_a], 'x', label=sorted(x_2[p_a].tolist()))
-    plt.plot(x_2, y_2)
+    p_c, c = find_peaks_highest_prominence(-y_1)
+    x_1_s = x_1[p_c]
+    x_1_s = x_1_s[x_1_s>=x_1[p_c][0]]
+    p_a, a = find_peaks_highest_prominence(y_2,event_num)
+    #p_c, c = find_peaks(-y_1+background_c, width=20)#, prominence=abs(min(y_1)-max(y_1))/50)
+    #p_a, a = find_peaks(y_2, width=20) #,distance=100) #, prominence=abs(min(y_2)-max(y_2))/50)
+    p_c_i=y_1[p_c]
+    p_a_i=y_2[p_a]
+    x_1_elist=x_1_s[:2]
+    #plt.plot(voltage, current)
+    plt.plot(sorted(x_1_elist, reverse=True), y_1[np.where(np.isin(x_1, x_1_elist))], 'x') #, label=sorted(x_1[p_c].tolist()))
+    if sr:
+        plt.plot(voltage, filtered1 , label=f'{sr} V/s')
+    else:
+        plt.plot(voltage, filtered1 , label=f'{sr} V/s')
+    plt.plot(x_2[p_a], y_2[p_a], 'x') #, label=sorted(x_2[p_a].tolist()))
+    #plt.plot(x_2, y_2)
     plt.xlabel('E vs Ag/AgCl (V)')
     plt.ylabel('i (A)')
-    print(x_1[p_c])
+    print(x_1_elist)
     print(x_2[p_a])
     plt.legend()
     plt.tight_layout()
-    plt.savefig(f"{filepath}/{filename}-lastscan-new.png")
-    plt.clf()
-    try:
-        E_c_p_2 = x_1[p_c[-2]]
-        E_c_p_1 = x_1[p_c[-1]]
-    except:
-        E_c_p_2 = x_1[p_c[0]]
-        E_c_p_1 = x_1[p_c[1]]
 
-    E_a_p_1 = x_2[p_a[-2]]
-    E_a_p_2 =x_2[p_a[-1]]
-    delta_E1 = abs(E_c_p_1-E_a_p_1)
-    delta_E2 = abs(E_c_p_2-E_a_p_2)
-    return E_c_p_1, E_a_p_1, delta_E1, E_c_p_2, E_a_p_2, delta_E2
+    if event_num==1:
+            return x_1[p_c][0], x_2[p_a][0], abs(x_1[p_c][0]-x_2[p_a][0])
+    elif event_num==2:
+        if min(x_2[p_a])<max(x_1_elist) < max(x_2[p_a]):
+            return min(x_1_elist), min(x_2[p_a]),abs(min(x_1_elist)-min(x_2[p_a])), max(x_1_elist), max(x_2[p_a]), abs(max(x_1_elist)-max(x_2[p_a]))
+        else:
+            return max(x_1_elist), min(x_2[p_a]), abs(max(x_1_elist) - min(x_2[p_a])), max(x_1_elist), max(x_2[p_a]), abs(
+                max(x_1_elist) - max(x_2[p_a]))
+
+    else:
+        print('This script cannot deal with more than two events for now.')
+
 
 
 def plot_linear_fitting(X, psi, line_X, line_y_ransac, slope, r_2, term, fitting_name):
@@ -76,6 +100,7 @@ def plot_linear_fitting(X, psi, line_X, line_y_ransac, slope, r_2, term, fitting
 
 def trumpet_plot(scan_rate, Ea, Ec, trumpet_name):
     plt.figure()
+
     plt.scatter(np.log10(scan_rate.to_numpy().astype('float64')), Ec)
     plt.scatter(np.log10(scan_rate.to_numpy().astype('float64')), Ea)
     plt.xlabel('Square root of scan rate (V^0.5 s^-0.5)')
@@ -86,29 +111,36 @@ def trumpet_plot(scan_rate, Ea, Ec, trumpet_name):
     plt.savefig(f'{trumpet_name}.svg', format='svg', dpi=200)
     plt.clf()
 
+#%%
+columns=['pH','scan_rate', 'E_c_1', 'E_a_1', 'delE1','E_c_2', 'E_a_2', 'delE2']
+df = pd.DataFrame(columns=columns)
 
 filepath_main='C:\Data\preliminary\Os complex\parent\\1mMOs_1mmGC_0.2MR-Bbuffer\\2023-09-15'
 os.chdir(filepath_main)
-paths =[i for i in os.listdir() if os.path.isdir(i)]
+paths =[i for i in os.listdir() if os.path.isdir(i)][:-1]
 for filepath in paths:
     os.chdir(f"{filepath_main}/{filepath}")
     pH = float(filepath.split('pH_')[1].split('_')[0])
     sub_scans=[i for i in os.listdir() if os.path.isdir(i)]
-    for sub_scan in sub_scans:
+    plt.figure()
+    for sub_scan in sub_scans[:4]:
         pathway_now=f"{filepath_main}/{filepath}/{sub_scan}"
         os.chdir(pathway_now)
         txt_file = glob.glob("*Ohm*.txt")
         for file in txt_file:
             filename=file[:-4]
-            find_two_redox(filename, pathway_now)
+            find_redox(filename, pathway_now, 2)
             df.loc[len(df.index), ['pH', 'scan_rate']] = [pH, int(filename.split('mV')[0].split('_')[-1])/1000]
             try:
-                df.loc[len(df.index)-1, columns[2:]] = find_two_redox(filename, pathway_now)
+                df.loc[len(df.index)-1, columns[2:]] = find_redox(filename, pathway_now,2)
             except Exception as e:
                 print(e)
                 print('Manual inspection needed')
-df = df.sort_values(by='pH').copy()
-df.to_csv(f'{filepath_main}/sum-allpH_allv-0918.csv', index=False)
+    plt.title(f'pH: {pH}')
+    plt.savefig(f"{filepath_main}/pH{pH}-lastscan-new.png")
+    plt.clf()
+df = df.sort_values(by=['pH','scan_rate']).copy()
+df.to_csv(f'{filepath_main}/sum-allpH_allv-1009-1.csv', index=False)
 #df = pd.read_csv(f'{filepath_main}/sum-allpH_allv-0918.csv')
 
 #%% deal with the summarized data
@@ -192,7 +224,7 @@ plt.show()
 plt.figure(figsize=(8,5))
 os.chdir(filepath_main)
 paths =[i for i in os.listdir() if os.path.isdir(i)]
-colors = plt.cm.winter(np.linspace(0,1,len(paths)))
+colors = plt.cm.rainbow(np.linspace(0,1,len(paths)))
 pH_list= [float(i.split('pH_')[1].split('_')[0]) for i in paths]
 pH_list.sort()
 for filepath in paths:
@@ -204,19 +236,21 @@ for filepath in paths:
     pathway_now=f"{filepath_main}/{filepath}/{sub_scan}"
     os.chdir(pathway_now)
     txt_file = glob.glob("*Ohm*.txt")
-    data = pstat.LoadCV(txt_file[0][:-4], folder=pathway_now, model='chi760e')
+    data = pstat.LoadCV(txt_file[0][:-4], folder=f"{filepath_main}/{filepath}/{sub_scan}", model='chi760e')
     x = data.E[np.where(data.E == data.E[0])[0][-2]:np.where(data.E == data.E[0])[0][-1]]
     y = data.i[np.where(data.E == data.E[0])[0][-2]:np.where(data.E == data.E[0])[0][-1]]
-    plt.plot(x, y, label=pH, color=colors[color_idx])
+
+    w=savgol_filter(y.reshape(-1), 101, 3)
+    plt.plot(x, w, label=pH, color=colors[color_idx])
 plt.legend()
 plt.xlabel('E vs Ag/AgCl (V)')
 plt.ylabel('i (A)')
 plt.title('Variation of cyclic voltammograms with pH')
 plt.tight_layout()
-plt.savefig(f'{filepath_main}/CV-pH-1.png', dpi=300)
-plt.savefig(f'{filepath_main}/CV-pH-1.svg',format='svg', dpi=300)
+plt.savefig(f'{filepath_main}/CV-pH-thermo1.png', dpi=300)
+plt.savefig(f'{filepath_main}/CV-pH-thermo1.svg',format='svg', dpi=300)
 plt.show()
-
+#%%
 
 
 X = (df.scan_rate) ** -0.5
@@ -245,28 +279,58 @@ plt.savefig(f'{filepath_main}/kobs-pHall.svg',format='svg', dpi=300)
 plt.show()
 
 #%% trumpet_fitting using softpotato's simulation cheatsheet, and then find the closest k based on residuals and MSE, etc
-df_Es_cheatsheet = pd.read_csv(f'{filepath_main}/trumpet_fitting/cheatsheet-delE2.csv')
+df_Es_cheatsheet = pd.read_csv(f'C:\Data\preliminary\Os complex\parent\\1mMOs_1mmGC_0.2MR-Bbuffer\\2023-09-15\\trumpet_fitting/cheatsheet-delE2.csv')
 k_list1=[]
-for pH in df.pH.unique()[:9]:
+for pH in df.pH.unique()[:7]:
     df_selected_pH = df[df.pH==pH].copy()
     residuals = np.zeros(len(df_Es_cheatsheet))
     mse =  np.zeros(len(df_Es_cheatsheet))
     for idx in  range(len(df_Es_cheatsheet)):
-        residuals[idx] = sum([abs(df_selected_pH.delE2.to_numpy()[i] - df_Es_cheatsheet.iloc[idx,i]) for i in range(4)])
+        #ea2_list=df_selected_pH.E_a_2.to_numpy()-(df_selected_pH.E_a_2.iloc[0]+df_selected_pH.E_c_2.iloc[0])/2 # half trumpet plot
+        #df_selected_pH.delE2.to_numpy()
+        residuals[idx] = sum([abs(df_selected_pH.delE2.iloc[i]- df_Es_cheatsheet.iloc[idx,i]) for i in range(4)])
         mse[idx] = np.sum((df_selected_pH.delE2.to_numpy()-df_Es_cheatsheet.iloc[idx, :4])**2) / len(df_selected_pH.delE2.to_numpy())
     k_opt = (df_Es_cheatsheet.iloc[residuals.argmin(), 4] + df_Es_cheatsheet.iloc[mse.argmin(), 4])/2
     k_list1=np.append(k_list1, k_opt)
 
-plt.scatter(df.pH.unique()[:9], np.log10(k_list), label='Linear fitting', marker='.',s=100)
-plt.scatter(df.pH.unique()[:9],np.log10(k_list1), label='Trumpet fitting', marker='x', s=100)
+#plt.scatter(df.pH.unique()[:9], np.log10(k_list), label='Linear fitting', marker='.',s=100)
+plt.scatter(df.pH.unique()[:7],np.log10(k_list1), label='Trumpet fitting', marker='x', s=100)
 plt.legend()
 plt.xlabel('pH')
 plt.ylabel('log10(kobs/(cm/s))')
 plt.title('kinetics vs pH')
 plt.ylim([-5, -2.5])
-plt.savefig('two-way-fitting-0918-through0.png',dpi=300)
-plt.savefig('two-way_fitting-0918-through0.svg',format='svg',dpi=300)
+plt.savefig('wholetrumpet-1009.png',dpi=300)
+plt.savefig('wholetrumpet-1009.svg',format='svg',dpi=300)
 plt.show()
+#%%
+df_summ = pd.DataFrame({'pH':df.pH.unique()[:7], 'k_trump':k_list1})
+df_summ.to_csv(f'{filepath_main}/summary_k_vs_pH-1009-wholetrumpet.csv', index=False)
 
-df_summ = pd.DataFrame({'pH':df.pH.unique()[:9], 'k_lin':k_list, 'k_trump':k_list1})
-df_summ.to_csv('summary_k_vs_pH.csv', index=False)
+#%% comparing with previous results
+#new method
+df_trial2_whole=pd.read_csv(('C:\Data\preliminary\Os complex\parent\\1.4mMOs_1mmGC_0.1MR-Bbuffer_pH\\2023-10-06\summary_k_vs_pH-1009-wholetrumpet.csv'))
+df_trial2_half=pd.read_csv(('C:\Data\preliminary\Os complex\parent\\1.4mMOs_1mmGC_0.1MR-Bbuffer_pH\\2023-10-06\summary_k_vs_pH-1009-halftrumpet.csv'))
+df_trial1_whole=pd.read_csv('C:\Data\preliminary\Os complex\parent\\1mMOs_1mmGC_0.2MR-Bbuffer\\2023-09-15\summary_k_vs_pH-1009-wholetrumpet.csv')
+df_trial1_half =pd.read_csv('C:\Data\preliminary\Os complex\parent\\1mMOs_1mmGC_0.2MR-Bbuffer\\2023-09-15\summary_k_vs_pH-1009-halftrumpet.csv')
+# old method
+df_sum1=pd.read_csv(('C:\Data\preliminary\Os complex\parent\\1mMOs_1mmGC_0.2MR-Bbuffer\\2023-09-15\summary_k_vs_pH.csv'))
+df_cyrille=pd.read_csv("G:\Other computers\My Laptop for COMSOL\Jingwen\PCET\Cyrille's data\Kobs-pH--redox2.csv")
+plt.figure(figsize=(5, 4.5))
+plt.scatter(df_trial2_half.pH, np.log10(df_trial2_half.k_trump.to_numpy()), label='10052023trial2, half trumpet', marker='x',s=50)
+plt.scatter(df_trial1_half.pH, np.log10(df_trial1_half.k_trump.to_numpy()), label='09152023trial1, half trumpet', marker='x',s=50)
+#plt.scatter(df_trial2_whole.pH, np.log10(df_trial2_whole.k_trump.to_numpy()), label='10052023trial2, full trumpet', marker='.',s=100)
+#plt.scatter(df_trial1_whole.pH, np.log10(df_trial1_whole.k_trump.to_numpy()), label='09152023trial1, full trumpet', marker='.',s=100)
+#plt.scatter(df_sum1.pH.unique(),np.log10(df_sum1.k_trump.to_numpy()), label='09152023trial1', marker='o', s=50)
+plt.scatter(df_cyrille.pH,df_cyrille.logkobs, label='Cyrille', marker='x', s=50)
+plt.plot([3,7], [-3 ,-5])
+plt.legend()
+plt.xlabel('pH')
+plt.ylabel('log10(kobs/(cm/s))')
+plt.title('kinetics vs pH')
+plt.ylim([-5, -2.5])
+plt.xlim([2, 7])
+plt.tight_layout()
+plt.savefig('comparing_all_results_halftrump.png',dpi=300)
+plt.savefig('comparing_all_results_halftrump.svg',format='svg',dpi=300)
+plt.show()
