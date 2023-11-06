@@ -148,13 +148,58 @@ def bubbling_N2(flow_controller,new_solution=True):
     control_MFC(flow_controller, 'close')
 
 
+<<<<<<< Updated upstream
 def cv_at_one_pH(c_Os,  c_buffer, pH, Realv, assigned_rates=None,new_solution=False, Ru_assigned=None, pos_feedback=True, Eini_assigned=None):
+=======
+
+def run_eis(filepath, Eini):
+    print('Measuring EIS at OCP and get Ru')
+    eis = pstat.EIS(Eini=Eini, fl=5e5, fh=1e6, amp=0.005, fileName='EIS', header='EIS for Ru')
+    eis.run()
+    time.sleep(5)
+    eis_data = pstat.LoadEIS('EIS', folder=filepath, model=model)
+    Ru = eis_data.rZ[np.argmax(eis_data.iZ)]  # get the Ru for IR compensation
+    print(f'Finished measuring EIS at OCP and get Ru: {round(Ru,2)} Ohm\n')
+    print('Waiting 5 s')
+    time.sleep(5)
+    print('Finished waiting\n')
+    return Ru
+
+def run_cv(E_window_a, E_window_length, scan_rate, filetitle, scan_rate_idx, Ru_test_idx, Ru_test):
+     # define anything you want to include in the title
+    Eini_cv = E_window_a  # V, initial potential vs Ag/AgCl
+    Ev1_cv = Eini_cv  # V, first vertex potential
+    Ev2_cv = Eini_cv - E_window_length  # V, second vertex potential
+    Efin_cv = Eini_cv  # V, final potential
+    nSweeps_cv = 6  # number of sweeps
+    dE_cv = 0.001  # V, potential increment
+    if scan_rate >= 100:
+        sens_cv = 1e-4
+    elif scan_rate >= 10:
+        sens_cv = 1e-5
+    elif scan_rate >= 1:
+        sens_cv = 1e-6  # V/A, current sensitivity
+    else:
+        sens_cv = 1e-6
+    fileName = f'{filetitle}_{scan_rate_idx}{str(Ru_test_idx).zfill(3)}_{int(1000 * scan_rate)}mVs_{round(Ru_test)} Ohm_{time.strftime("%Y-%m-%d %H:%M:%S", time.localtime()).replace(":","_")}'
+    header = f'CVof{filetitle}_{scan_rate}Vs_{Ru_test}_Ohm'
+
+    cv = pstat.CV(Eini=Eini_cv, Ev1=Ev1_cv, Ev2=Ev2_cv, Efin=Efin_cv, nSweeps=nSweeps_cv, dE=dE_cv, sr=scan_rate,
+                  sens=sens_cv, fileName=fileName, header=header)
+    stirring(plate, 400, 30)
+    cv.ircomp(Ru=Ru_test)  # Ru get from EIS
+    cv.run()
+    return fileName, sens_cv
+
+
+def cv_at_one_pH(c_Os,  c_buffer, pH, Realv, assigned_rates=None,new_solution=False, Ru_assigned=None, pos_feedback=True, Eini_assigned=None, E_window_len=0.7):
+>>>>>>> Stashed changes
     # pH = 6.84
     if assigned_rates==None:
         assigned_rates=[1, 1.5, 3,6,10,40]
     #records_total.loc[len(records_total.index), ['Volume','Complex_mM','Buffer_M','pH']] = [Realv, c_Os, c_buffer, pH]
     # write pH into the child_folder name
-    sub_file_path = f'{main_filepath}/pH_{pH}_Os_{round(c_Os,3)}mM_Buffer_{round(c_buffer, 3)}M_{round(Realv,2)}ml-new_{new_solution}'
+    sub_file_path = f'{main_filepath}/pH_{str(pH).zfill(4)}_Os_{round(c_Os,3)}mM_Buffer_{round(c_buffer, 3)}M_{round(Realv,2)}ml-new_{new_solution}'
     try:
         os.mkdir(sub_file_path)
     except:
@@ -445,7 +490,11 @@ def add_Os_to_buffer(Realv, c_Os_target, c_buffer_target, c_Os_stock=5):
 
 #%% experiment process:
 
+<<<<<<< Updated upstream
 conditions =f'1mMOs_1mmGC_0.1MR-Bbuffer_pH' # including the complex name, the buffer type and the working electode
+=======
+conditions =f'0.368mM4MeOs_1mmGC_0.1MR-Bbuffer_pH' # including the complex name, the buffer type and the working electode
+>>>>>>> Stashed changes
 #conditions = input("Please name the filepath you want to save the data: \nNote: please at least include the complex, the buffer and the working electode")
 mainpath = f'C:/Data/preliminary/Os complex/parent/{conditions}'
 try:
@@ -459,7 +508,12 @@ except:
     print(main_filepath + ' already exists.')
 datetime_str = str(datetime.datetime.now().isoformat(timespec='seconds')).replace(" ", "_").replace(":", "_")
 # from here need to read pH and do experiments, define single experiment under a known pH and do multiple CVs, saved in child path
+<<<<<<< Updated upstream
 scan_rates=[1,10,20,100,200,800] #[1, 100, 200, 400, 800]
+=======
+scan_rates=[1,10,20,100,200,500,800] #[1, 100, 200, 400, 800]
+scan_rates_2_rdx=[0.05] #,0.1,0.15,0.2]
+>>>>>>> Stashed changes
 Eini_cv_pH2=0.65
 columns1=np.append(['Volume', 'Complex_mM', 'Buffer_M', 'pH', 'kobs','r2'], scan_rates)
 records_total = pd.DataFrame(columns=columns1)
@@ -472,8 +526,14 @@ pH_old = pH_reading(pH_ser)
 pH = correct_pH(pH_old)
 records_total.loc[len(records_total.index), ['Volume','Complex_mM','Buffer_M','pH']] = [Realv, c_Os, c_buffer, round(pH,2)]
 
+<<<<<<< Updated upstream
 _,subfile, polishings=cv_at_one_pH(round(c_Os,2), round(c_buffer,2), round(pH,2), round(Realv,2), new_solution=True,assigned_rates=scan_rates, Ru_assigned=None,pos_feedback=True, Eini_assigned=round(Eini_cv_pH2-0.059*(pH-1.77),2))
 records_total.loc[records_total.index[-1],scan_rates] = polishings
+=======
+#_,subfile, polishings=cv_at_one_pH(round(c_Os,2), round(c_buffer,2), round(pH,2), round(Realv,2), new_solution=True,assigned_rates=scan_rates, Ru_assigned=None,pos_feedback=True, Eini_assigned=get_estimated_E0(Eini_cv_pH2, pH), E_window_len=0.7)
+#records_total.loc[records_total.index[-1],scan_rates] = polishings
+
+>>>>>>> Stashed changes
 #k0, slope, r_2=kobs_analysis(subfile, c_Os, 'paper',5e-6, 5e-6, dmm=1)
 #records_total.loc[records_total.index[-1], ['kobs','r2']] = [k0, r_2]
 
@@ -482,19 +542,34 @@ while pH<12:
     if make_new_or_not(c_Os, Realv) == False:
         #Realv, c_Os, c_buffer, pH_ = remake_solutions(c_Os, c_buffer, flow_time=10, V_before=Realv,
         #                                             stock_type='diluted_base', new_solution=False, n_drops=1)
-        Realv, c_Os, c_buffer, pHs_ = titrated_to_pH(pH+0.4, 'diluted_base', c_Os=c_Os, c_buffer=c_buffer,
+        Realv, c_Os, c_buffer, pHs_ = titrated_to_pH(pH+0.1, 'diluted_base', c_Os=c_Os, c_buffer=c_buffer,
                                                   V_before=Realv)
         pH = pHs_[-1]
         records_total.loc[len(records_total.index), ['Volume', 'Complex_mM', 'Buffer_M', 'pH']] = [Realv, c_Os, c_buffer,
                                                                                                    pH]
         time.sleep(10)
-        bubbling_N2(flow_controller, new_solution=False)
+        #bubbling_N2(flow_controller, new_solution=False)
         pH_old = pH_reading(pH_ser)
         pH = correct_pH(pH_old)
+<<<<<<< Updated upstream
         _,subfile, polishings=cv_at_one_pH(round(c_Os,2), round(c_buffer,2), round(pH,2), round(Realv,2), new_solution=True,assigned_rates=scan_rates, Ru_assigned=None,pos_feedback=True, Eini_assigned=round(Eini_cv_pH2-0.059*(pH-1.77),2))
         records_total.loc[records_total.index[-1], scan_rates] = polishings
         k0, slope, r_2 = kobs_analysis(subfile, c_Os, 'paper',6.1e-6, 5.1e-6,dmm=1)
         records_total.loc[records_total.index[-1], ['kobs', 'r2']] = [k0, r_2]
+=======
+        _, subfile, polishings = cv_at_one_pH(round(c_Os, 2), round(c_buffer, 2), round(pH, 2), round(Realv, 2),
+                                              new_solution=True, assigned_rates=scan_rates_2_rdx, Ru_assigned=None,
+                                              pos_feedback=False,
+                                              Eini_assigned=get_estimated_E0(Eini_cv_pH2_2rdx, pH, 2), E_window_len=1.0)
+
+        #_, subfile, polishings = cv_at_one_pH(round(c_Os, 2), round(c_buffer, 2), round(pH, 2), round(Realv, 2),
+        #                                      new_solution=True, assigned_rates=scan_rates, Ru_assigned=None,
+        #                                      pos_feedback=True, Eini_assigned=get_estimated_E0(Eini_cv_pH2, pH),
+        #                                      E_window_len=0.7)
+        #records_total.loc[records_total.index[-1], scan_rates] = polishings
+        #k0, slope, r_2 = kobs_analysis(subfile, c_Os, 'paper',6.1e-6, 5.1e-6,dmm=1)
+        #records_total.loc[records_total.index[-1], ['kobs', 'r2']] = [k0, r_2]
+>>>>>>> Stashed changes
     else:
         print("New solution needs to be made")
         Realv, c_Os, c_buffer, pH=remake_solutions(2, 0.1, real_flow_rates_mlpers,new_solution=True)

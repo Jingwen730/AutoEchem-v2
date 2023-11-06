@@ -12,6 +12,7 @@ df = pd.read_csv('C:\Data\preliminary\Os complex\parent\\1mMOs_1mmGC_0.2MR-Bbuff
 disc = sp.calculate.MicroDisc(a=1e-4)
 a=0.01*np.pi
 n=1
+<<<<<<< Updated upstream
 Do=5e-6
 Dr=5e-6
 cR=0
@@ -24,6 +25,20 @@ scan_rates = [0.0001,0.001, 0.01,0.05, 0.07,0.09,0.1,0.15,0.2]
 diff_Ess = np.zeros((len(k0a),4))
 residuals = []
 costs=[]
+=======
+Do=2.6e-5
+Dr=2.6e-5
+cR=0
+E0=0.673
+cO=1e-6
+alpha=0.5
+noise=0
+k0a=np.logspace(0,0.8, 200)
+scan_rates = [10, 20, 40, 80, 100, 200, 400, 800, 1000]
+diff_Ea = np.zeros((len(k0a),len(scan_rates)))
+diff_Ec = np.zeros((len(k0a),len(scan_rates)))
+
+>>>>>>> Stashed changes
 for mm in range(len(k0a)):
     k0=k0a[mm]
     #df_selected_pH=df[df.pH==pH]
@@ -43,9 +58,18 @@ for mm in range(len(k0a)):
         diff_Es[i] = diff_E
         E1[i] = e1[i1.argmax()]
         E2[i] = e1[i1.argmin()]
+<<<<<<< Updated upstream
 diff_Ess[mm] = diff_Es[[3,6,7,8]]
 df_Es_cheaksheet = pd.DataFrame(diff_Ess)
 df_Es_cheaksheet.columns = [0.05, 0.1, 0.15, 0.2]
+=======
+    diff_Ea[mm,:] = E1-E2
+    #diff_Ec[mm,:] = E2-E0
+df_Es_cheaksheet = pd.DataFrame(diff_Ea)
+df_Es_cheaksheet.columns = scan_rates
+#df_Es_cheaksheet = pd.DataFrame(np.append(diff_Ea, diff_Ec,axis=1))
+#df_Es_cheaksheet.columns = np.append(scan_rates, scan_rates)
+>>>>>>> Stashed changes
 df_Es_cheaksheet['k'] = k0a
 df_Es_cheaksheet.to_csv('trumpet_fitting/cheatsheet-delE2.csv', index=False)
     #    plt.plot(wf.E[np.where(wf.E==0.3)[0][2]:], sim.i[np.where(wf.E==0.3)[0][2]:], label=f'{scan_rates[i]}V/s, {round(diff_E*1000)} mV')
@@ -113,3 +137,16 @@ def mean_squared_error(y_predicted, y_true):
     cost = np.sum((y_true-y_predicted)**2) / len(y_true)
     return cost
 
+
+df_fast_peak=pd.read_csv('C:\Data\preliminary\Autotest\\1mMArthracene0.1MTBATFB\\2023-06-07\pH_7_Os_1.2mM_Buffer_0.14M_3ml-new_True\IR corrected\Peak_feature-1.csv')
+plt.scatter(np.log10(df_fast_peak.scan_rate), df_fast_peak.E_a)
+plt.scatter(np.log10(df_fast_peak.scan_rate), df_fast_peak.E_c)
+plt.show()
+diff_list=df_fast_peak.diff_E
+residuals = []
+costs=[]
+for mm in range(len(k0a)):
+    residual=sum([abs(diff_list[i] - diff_Ea[mm][i]) for i in range(len(scan_rates)-1)])
+    cost= mean_squared_error(diff_Ea[mm][:-1],diff_list[:-1])
+    residuals=np.append(residuals,residual)
+    costs=np.append(costs, cost)

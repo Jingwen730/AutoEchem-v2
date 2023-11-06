@@ -29,12 +29,32 @@ def find_two_redox(filename, filepath):
     y_1 = filtered1[:np.argmin(x)]
     background_c = (y_1[0] - y_1[-1]) / (x_1[0] - x_1[-1]) * (x_1 - x_1[0]) + y_1[0]
     background_a = (y_2[0] - y_2[-1]) / (x_2[0] - x_2[-1]) * (x_2 - x_2[0]) + y_2[0]
+<<<<<<< Updated upstream
     p_c, c = find_peaks(-y_1+background_c, width=20, prominence=abs(min(y_1)-max(y_1))/200)
     p_a, a = find_peaks(y_2, width=20,distance=100, prominence=abs(min(y_2)-max(y_2))/50)
     plt.plot(x_1[p_c], y_1[p_c], 'x', label=sorted(x_1[p_c].tolist()))
     plt.plot(x_1, y_1)
     plt.plot(x_2[p_a], y_2[p_a], 'x', label=sorted(x_2[p_a].tolist()))
     plt.plot(x_2, y_2)
+=======
+    p_c, c = find_peaks_highest_prominence(-y_1)
+    x_1_s = x_1[p_c]
+    x_1_s = x_1_s[x_1_s>=x_1[p_c][0]]
+    p_a, a = find_peaks_highest_prominence(y_2,event_num)
+    #p_c, c = find_peaks(-y_1+background_c, width=20)#, prominence=abs(min(y_1)-max(y_1))/50)
+    #p_a, a = find_peaks(y_2, width=20) #,distance=100) #, prominence=abs(min(y_2)-max(y_2))/50)
+    p_c_i=y_1[p_c]
+    p_a_i=y_2[p_a]
+    x_1_elist=x_1_s[:2]
+    #plt.plot(voltage, current)
+    plt.plot(sorted(x_1_elist, reverse=True), y_1[np.where(np.isin(x_1, x_1_elist))], 'x', label=sorted(x_1[p_c].tolist()))
+    if sr !=None:
+        plt.plot(voltage, filtered1 , label=sr)
+    else:
+        plt.plot(voltage, filtered1)
+    plt.plot(x_2[p_a], y_2[p_a], 'x', label=sorted(x_2[p_a].tolist()))
+    #plt.plot(x_2, y_2)
+>>>>>>> Stashed changes
     plt.xlabel('E vs Ag/AgCl (V)')
     plt.ylabel('i (A)')
     print(x_1[p_c])
@@ -87,50 +107,67 @@ def trumpet_plot(scan_rate, Ea, Ec, trumpet_name):
     plt.clf()
 
 
-filepath_main='C:\Data\preliminary\Os complex\parent\\1mMOs_1mmGC_0.2MR-Bbuffer\\2023-09-15'
+filepath_main='C:\Data\preliminary\Os complex\parent\\0.368mM4MeOs_1mmGC_0.1MR-Bbuffer_pH\\2023-10-31'
 os.chdir(filepath_main)
 paths =[i for i in os.listdir() if os.path.isdir(i)]
 for filepath in paths:
     os.chdir(f"{filepath_main}/{filepath}")
     pH = float(filepath.split('pH_')[1].split('_')[0])
     sub_scans=[i for i in os.listdir() if os.path.isdir(i)]
+<<<<<<< Updated upstream
+=======
+    plt.figure()
+>>>>>>> Stashed changes
     for sub_scan in sub_scans:
         pathway_now=f"{filepath_main}/{filepath}/{sub_scan}"
         os.chdir(pathway_now)
         txt_file = glob.glob("*Ohm*.txt")
         for file in txt_file:
             filename=file[:-4]
+<<<<<<< Updated upstream
             find_two_redox(filename, pathway_now)
+=======
+            find_redox(filename, pathway_now, 2, sr=sub_scans)
+>>>>>>> Stashed changes
             df.loc[len(df.index), ['pH', 'scan_rate']] = [pH, int(filename.split('mV')[0].split('_')[-1])/1000]
             try:
                 df.loc[len(df.index)-1, columns[2:]] = find_two_redox(filename, pathway_now)
             except Exception as e:
                 print(e)
                 print('Manual inspection needed')
+<<<<<<< Updated upstream
 df = df.sort_values(by='pH').copy()
 df.to_csv(f'{filepath_main}/sum-allpH_allv-0918.csv', index=False)
+=======
+    plt.title(f'pH: {pH}')
+    plt.savefig(f"{filepath_main}/pH{pH}-lastscan-new.png")
+    plt.show()
+    plt.clf()
+df = df.sort_values(by=['pH','scan_rate']).copy()
+df.to_csv(f'{filepath_main}/sum-allpH_allv-1101-1.csv', index=False)
+>>>>>>> Stashed changes
 #df = pd.read_csv(f'{filepath_main}/sum-allpH_allv-0918.csv')
 
 #%% deal with the summarized data
 from sklearn.linear_model import  LinearRegression
 df_slow = df.iloc[np.where(df.scan_rate==0.05)]
-df_slow=df_slow.drop([37])
+#df_slow=df_slow.drop([37])
 df_slow = df_slow.sort_values(by='pH')
 pH=df_slow.pH
 E1 = (df_slow.E_c_1+df_slow.E_a_1)/2
 E2 = (df_slow.E_c_2+df_slow.E_a_2)/2
 lig = LinearRegression()
-lig.fit(pH.sort_values()[:-2].to_numpy().reshape(-1,1),E1[:-2].to_numpy().reshape(-1,1) )
-E1_pred=lig.predict(pH.sort_values()[:-2].to_numpy().reshape(-1,1))
+lig.fit(pH.sort_values()[:24].to_numpy().reshape(-1,1),E1[:24].to_numpy().reshape(-1,1) )
+E1_pred=lig.predict(pH.sort_values().to_numpy().reshape(-1,1))
 lig.coef_
 plt.scatter(pH, E1, s=50, marker='x',label='Os(II)/(III)')
-plt.plot(pH.sort_values()[:-2], E1_pred,c='black', label=f'slope: {round(abs(lig.coef_[0][0]*1000))}mV/pH', alpha=0.5)
+plt.plot(pH.sort_values(), E1_pred,c='black', label=f'slope: {round(abs(lig.coef_[0][0]*1000))}mV/pH', alpha=0.5)
 lig.fit(pH.sort_values().to_numpy().reshape(-1,1),E2.to_numpy().reshape(-1,1) )
 E2_pred=lig.predict(pH.sort_values().to_numpy().reshape(-1,1))
 lig.coef_
 plt.scatter(pH, E2, s=50, marker='x',label='Os(III)/(IV)')
 plt.plot(pH.sort_values(), E2_pred,c='black', label=f'slope: {round(abs(lig.coef_[0][0]*1000))}mV/pH',alpha=0.5)
-plt.ylim([-0.2, 0.8])
+plt.ylim([-0.2, 0.9])
 plt.xlim([1, 12])
 plt.xlabel('pH')
 plt.ylabel('Redox potential vs Ag/AgCl (V)')
@@ -207,8 +244,15 @@ for filepath in paths:
     data = pstat.LoadCV(txt_file[0][:-4], folder=pathway_now, model='chi760e')
     x = data.E[np.where(data.E == data.E[0])[0][-2]:np.where(data.E == data.E[0])[0][-1]]
     y = data.i[np.where(data.E == data.E[0])[0][-2]:np.where(data.E == data.E[0])[0][-1]]
+<<<<<<< Updated upstream
     plt.plot(x, y, label=pH, color=colors[color_idx])
 plt.legend()
+=======
+
+    w=savgol_filter(y.reshape(-1), 101, 3)
+    plt.plot(x, w, label=pH, color=colors[color_idx])
+#plt.legend(bbox_to_anchor=(1.1,1.1))
+>>>>>>> Stashed changes
 plt.xlabel('E vs Ag/AgCl (V)')
 plt.ylabel('i (A)')
 plt.title('Variation of cyclic voltammograms with pH')
@@ -217,6 +261,14 @@ plt.savefig(f'{filepath_main}/CV-pH-1.png', dpi=300)
 plt.savefig(f'{filepath_main}/CV-pH-1.svg',format='svg', dpi=300)
 plt.show()
 
+<<<<<<< Updated upstream
+=======
+#%% Pourbix diagram for Eo vs pH
+plt.plot(df.pH,(df.E_a_1+df.E_c_1)/2)
+plt.show()
+
+#%%
+>>>>>>> Stashed changes
 
 
 X = (df.scan_rate) ** -0.5
