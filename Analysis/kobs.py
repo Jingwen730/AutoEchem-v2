@@ -92,9 +92,9 @@ def find_corrected_files(sub_file_path):
         sc = records_ru['Scan rates'].iloc[i]
         Ru_index = records_ru['Ru_idx'].iloc[i]
         try:
-            oldpath = glob.glob(f'*{sc}_*')[0]
+            oldpath = glob.glob(f'{sc}_*')[0]
         except:
-            oldpath = glob.glob(f'*{int(sc)}_*')[0]
+            oldpath = glob.glob(f'{int(sc)}_*')[0]
         os.chdir(oldpath)
         try:
             file_opt = glob.glob(f'*{i}{str(int(Ru_index)).zfill(3)}*.txt')[0]
@@ -120,7 +120,7 @@ def visualization_corrected_files(sub_file_path):
             x_1 = x[:np.argmin(x)]
             x_2 = x[np.argmin(x):]
             df = pd.DataFrame(
-                {f'{int(cv_data.split("mV")[0].split("_")[-1]) / 1000} V/s': x.reshape(-1), 'i': -y.reshape(-1)})
+                {f'{int(cv_data.split("mV")[0].split("_")[-1]) / 1000} V/s': x.reshape(-1), 'i': y.reshape(-1)})
             wholedata = pd.concat([wholedata, df], axis=1)
             filtered1 = savgol_filter(y.reshape(-1), 101, 2)  # looks like savgol filter can do a good enough job
             y_2 = filtered1[np.argmin(x):]
@@ -132,16 +132,16 @@ def visualization_corrected_files(sub_file_path):
             E_c_p = x_1[p_c_idx]
             E_a_p = x_2[p_a_idx]
             DeltaE = abs(E_a_p - E_c_p)
-            ax.plot(x, -y, label='Raw', alpha=0.7)
+            ax.plot(x, y, label='Raw', alpha=0.7)
             # ax.plot(x[peaks], y[peaks], 'x', alpha=0.9, label='Noise')
             # ax.plot(x, filtered, label='FFT-Filtered', alpha=0.8)
             df1 = pd.DataFrame(
                 {f'{int(cv_data.split("mV")[0].split("_")[-1]) / 1000} V/s': x.reshape(-1),
-                 'i': -filtered1.reshape(-1)})
+                 'i': filtered1.reshape(-1)})
             whole_filt_data = pd.concat([whole_filt_data, df1], axis=1)
-            ax.plot(x, -filtered1, label='Savgol-Filtered', alpha=0.8)
-            ax.scatter(x_1[p_c_idx], -y_1[p_c_idx])
-            ax.scatter(x_2[p_a_idx], -y_2[p_a_idx])
+            ax.plot(x, filtered1, label='Savgol-Filtered', alpha=0.8)
+            ax.scatter(x_1[p_c_idx], y_1[p_c_idx])
+            ax.scatter(x_2[p_a_idx], y_2[p_a_idx])
             ax.set_xlabel('$E$ vs Ag/AgCl / V', fontsize=16)
             ax.set_ylabel('$i$ / A', fontsize=16)
             ax.legend()
@@ -162,7 +162,7 @@ def visualization_corrected_files(sub_file_path):
 class DATA_PROCESSOR:
 
     def __init__(self, dffile, Concentration_mM, diameter_mm=3, alpha=0.5, paper_Dr=6.1e-6, paper_Do=5.1e-6, st_a=50,
-                 st_c=50):
+                 st_c=50, event_num=1):
         self.F = 96485
         self.C = Concentration_mM * 0.000001  # converting mM into mol cm-3
         self.R = 8.314
@@ -175,10 +175,11 @@ class DATA_PROCESSOR:
         self.file = dffile
         self.peak_info = self.find_peaks()
         self.alpha=alpha
-        self.reg = RANSACRegressor(estimator=LinearRegression(), residual_threshold=10)
+        self.reg = RANSACRegressor(estimator=LinearRegression(fit_intercept=False), residual_threshold=10)
         self.Dr, self.Do = self.get_D()
         self.paperDr = paper_Dr
         self.paperDo = paper_Do
+        self.event_num=event_num
 
     def find_peaks(self):
         df = self.file.copy()
@@ -336,8 +337,8 @@ class DATA_PROCESSOR:
         plt.ylabel('Psi')
         plt.legend()
         plt.tight_layout()
-        plt.savefig(f'k_obs_fitting_lin.jpg', dpi=200)
-        plt.savefig(f'k_obs_fitting_lin.svg',format='svg', dpi=200)
+        plt.savefig(f'k_obs_fitting_lin-nointercept.jpg', dpi=200)
+        plt.savefig(f'k_obs_fitting_lin-nointercept.svg',format='svg', dpi=200)
         plt.clf()
         k0 = slope / term
 

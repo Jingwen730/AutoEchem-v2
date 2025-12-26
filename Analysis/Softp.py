@@ -8,20 +8,21 @@ from sklearn.linear_model import LinearRegression
 from scipy.stats import linregress
 
 #%% visualization of soft potato simulation and make a table of k and corresponding peak separations
-df = pd.read_csv('C:\Data\preliminary\Os complex\parent\\1mMOs_1mmGC_0.2MR-Bbuffer\\2023-09-15\sum-allpH_allv-0918.csv')
+#df = pd.read_csv('C:\Data\preliminary\Os complex\parent\\1mMOs_1mmGC_0.2MR-Bbuffer\\2023-09-15\sum-allpH_allv-0918.csv')
 disc = sp.calculate.MicroDisc(a=1e-4)
-a=0.01*np.pi
+a=0.05**2*np.pi
 n=1
-Do=5e-6
-Dr=5e-6
+Do=6e-5
+Dr=6e-5
 cR=0
 E0=0.673
-cO=7e-7
+cO=5e-7
 alpha=0.5
 noise=0
-k0a=np.logspace(-4, -3, 50)
-scan_rates = [0.0001,0.001, 0.01,0.05, 0.07,0.09,0.1,0.15,0.2]
-diff_Ess = np.zeros((len(k0a),4))
+k0a=np.logspace(-2, 0.5, 130)
+scan_rates = [1,10,20,100,200,800]
+diff_Ea = np.zeros((len(k0a),6))
+diff_Ec = np.zeros((len(k0a),6))
 residuals = []
 costs=[]
 for mm in range(len(k0a)):
@@ -40,15 +41,15 @@ for mm in range(len(k0a)):
         i1=sim.i[np.where(wf.E==0.3)[0][2]:]
         diff_E = abs(e1[i1.argmax()]-e1[i1.argmin()])
         alli[:,i] = i1
-        diff_Es[i] = diff_E
         E1[i] = e1[i1.argmax()]
         E2[i] = e1[i1.argmin()]
-diff_Ess[mm] = diff_Es[[3,6,7,8]]
-df_Es_cheaksheet = pd.DataFrame(diff_Ess)
-df_Es_cheaksheet.columns = [0.05, 0.1, 0.15, 0.2]
+    diff_Ea[mm,:] = E1-E0
+    diff_Ec[mm,:] = E2-E0
+df_Es_cheaksheet = pd.DataFrame(np.append(diff_Ea, diff_Ec,axis=1))
+df_Es_cheaksheet.columns = np.append(scan_rates, scan_rates)
 df_Es_cheaksheet['k'] = k0a
-df_Es_cheaksheet.to_csv('trumpet_fitting/cheatsheet-delE2.csv', index=False)
-    #    plt.plot(wf.E[np.where(wf.E==0.3)[0][2]:], sim.i[np.where(wf.E==0.3)[0][2]:], label=f'{scan_rates[i]}V/s, {round(diff_E*1000)} mV')
+df_Es_cheaksheet.to_csv('trumpet-fitting/cheatsheet-delE1a_then_E1c-to0.5-D6e-5.csv', index=False)
+        #plt.plot(wf.E[np.where(wf.E==0.3)[0][2]:], sim.i[np.where(wf.E==0.3)[0][2]:], label=f'{scan_rates[i]}V/s, {round(diff_E*1000)} mV')
     #plt.legend(bbox_to_anchor=(1.05, 1.0), loc='upper left')
     #plt.xlabel("E / V")
     #plt.ylabel("i / A")
@@ -61,16 +62,19 @@ df_Es_cheaksheet.to_csv('trumpet_fitting/cheatsheet-delE2.csv', index=False)
     #residuals=np.append(residuals,residual)
     #costs=np.append(costs, cost)
 #print(f'optimal k for fitting with pH {pH}: k={k0a[np.argmin(costs)]}, log10={np.log10(k0a[np.argmin(costs)])}')
-#%% Trumpet plot visualization
+#%% Trumpet plot cheatsheet visualization
 plt.figure()
-plt.plot(np.log10(scan_rates), E2)
-plt.plot(np.log10(scan_rates), E1)
+for i in range(len(df_Es_cheaksheet)):
+    plt.scatter(np.log10(df_Es_cheaksheet.columns[:-1].astype('float')), df_Es_cheaksheet.iloc[i,:-1],marker='x',s=50, label=f"logk:{round(np.log10(df_Es_cheaksheet.iloc[i,-1]),1)}")
+
 #plt.scatter(np.log10(scan_rates), E2)
 #plt.scatter(np.log10(scan_rates), E1)
+plt.legend(bbox_to_anchor=(1.05, 1.0), loc='upper left')
 plt.xlabel("log(v(V/s))")
-plt.ylabel("E / V")
+plt.ylabel("E-E0 / V")
 plt.title('Trumpet plot')
 plt.tight_layout()
+plt.savefig('trumpet-fitting/cheatsheet.png')
 plt.show()
 
 #%% linear fitting (old version)

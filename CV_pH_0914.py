@@ -57,8 +57,19 @@ stock_solution_channels = {'diluted_acid':1,'concentrated_acid':2,'diluted_base'
 time.sleep(5)
 changing_port(valve_select, stock_solution_channels['water'])
 rinsing_coefficient = 0.73
-
+model = 'chi760e'
+path = 'C:/chi'  # Folder where the chi760e.exe is located
+file_title = 'Os parent'
 #%%
+
+def get_estimated_E0(E_wa, pH, redox_event=1):
+    if redox_event ==1:
+        if pH<=10:
+            return round(E_wa-0.05*(pH-1.77),2)
+        else:
+            return round(E_wa - 0.05* (10- 1.77), 2)
+    else:
+        return round(E_wa-0.05*(pH-1.77),2)
 
 def making_new_solution(c_Os_tgt, c_buffer_tgt,real_fr_mlpers, fl_time=10, initial=True):
     flow_rate = calculate_flow_rate(c_complex=c_Os_tgt, c_buffer=c_buffer_tgt)
@@ -147,9 +158,62 @@ def bubbling_N2(flow_controller,new_solution=True):
             time.sleep(1)  #bubbling for 6 min
     control_MFC(flow_controller, 'close')
 
+def run_ocp(filepath):
+    print('Measuring OCP')
+    ocp = pstat.OCP(ttot=10, dt=0.01)
+    ocp.run()
+    ocp_data = pstat.LoadOCP('OCP', folder=filepath, model=model)
+    print('Finished measuring OCP')
+    print('Waiting 5 s')
+    time.sleep(5)
+    print('Finished waiting\n')
+    Eini = np.mean(ocp_data.E)  # which will be used in EIS
+    return Eini
 
-def cv_at_one_pH(c_Os,  c_buffer, pH, Realv, assigned_rates=None,new_solution=False, Ru_assigned=None, pos_feedback=True, Eini_assigned=None):
+
+def run_eis(filepath, Eini):
+    print('Measuring EIS at OCP and get Ru')
+    eis = pstat.EIS(Eini=Eini, fl=5e5, fh=1e6, amp=0.005, fileName='EIS', header='EIS for Ru')
+    eis.run()
+    time.sleep(5)
+    eis_data = pstat.LoadEIS('EIS', folder=filepath, model=model)
+    Ru = eis_data.rZ[np.argmax(eis_data.iZ)]  # get the Ru for IR compensation
+    print(f'Finished measuring EIS at OCP and get Ru: {round(Ru,2)} Ohm\n')
+    print('Waiting 5 s')
+    time.sleep(5)
+    print('Finished waiting\n')
+    return Ru
+
+def run_cv(E_window_a, E_window_length, scan_rate, filetitle, scan_rate_idx, Ru_test_idx, Ru_test):
+     # define anything you want to include in the title
+    Eini_cv = E_window_a  # V, initial potential vs Ag/AgCl
+    Ev1_cv = Eini_cv  # V, first vertex potential
+    Ev2_cv = Eini_cv - E_window_length  # V, second vertex potential
+    Efin_cv = Eini_cv  # V, final potential
+    nSweeps_cv = 6  # number of sweeps
+    dE_cv = 0.001  # V, potential increment
+    if scan_rate >= 100:
+        sens_cv = 1e-4
+    elif scan_rate >= 10:
+        sens_cv = 1e-5
+    elif scan_rate >= 1:
+        sens_cv = 1e-6  # V/A, current sensitivity
+    else:
+        sens_cv = 1e-6
+    fileName = f'{filetitle}_{scan_rate_idx}{str(Ru_test_idx).zfill(3)}_{int(1000 * scan_rate)}mVs_{round(Ru_test)} Ohm'
+    header = f'CVof{filetitle}_{scan_rate}Vs_{Ru_test}_Ohm'
+
+    cv = pstat.CV(Eini=Eini_cv, Ev1=Ev1_cv, Ev2=Ev2_cv, Efin=Efin_cv, nSweeps=nSweeps_cv, dE=dE_cv, sr=scan_rate,
+                  sens=sens_cv, fileName=fileName, header=header)
+    stirring(plate, 400, 30)
+    cv.ircomp(Ru=Ru_test)  # Ru get from EIS
+    cv.run()
+    return fileName, sens_cv
+
+
+def cv_at_one_pH(c_Os,  c_buffer, pH, Realv, assigned_rates=None,new_solution=False, Ru_assigned=None, pos_feedback=True, Eini_assigned=None, E_window_len=0.7):
     # pH = 6.84
+    global recording_ir
     if assigned_rates==None:
         assigned_rates=[1, 1.5, 3,6,10,40]
     #records_total.loc[len(records_total.index), ['Volume','Complex_mM','Buffer_M','pH']] = [Realv, c_Os, c_buffer, pH]
@@ -162,7 +226,6 @@ def cv_at_one_pH(c_Os,  c_buffer, pH, Realv, assigned_rates=None,new_solution=Fa
     scan_rates =  assigned_rates # can be defined
     Ru_optimal = []
     Ru_opt_index = []
-    note = f'pH_{pH}_Os_{round(c_Os,2)}mM_Buffer_{round(c_buffer, 3)}M_{Realv}ml'  # can be defined
     polishing_any=[]
     for k in range(len(scan_rates)):
         scan_rate = scan_rates[k]
@@ -172,61 +235,27 @@ def cv_at_one_pH(c_Os,  c_buffer, pH, Realv, assigned_rates=None,new_solution=Fa
             os.mkdir(child_filepath)
         except:
             print(child_filepath + ' already exists.')
-        model = 'chi760e'
-        path = 'C:/chi'  # Folder where the chi760e.exe is located
         pstat.Setup(model=model, path_exe=path, folder=child_filepath)
         # CV in loops
-        filename = 'Os_parent'  # define anything you want to include in the title
-        Eini_cv = Eini_assigned # V, initial potential vs Ag/AgCl
-        Ev1_cv = Eini_cv # V, first vertex potential
-        Ev2_cv = Eini_cv-0.7# V, second vertex potential
-        Efin_cv = Eini_cv  # V, final potential
-        nSweeps_cv = 6  # number of sweeps
-        dE_cv = 0.001  # V, potential increment
-        if scan_rate >=100:
-            sens_cv = 1e-4
-        elif scan_rate>=10:
-            sens_cv = 1e-5
-        elif scan_rate>=1:
-            sens_cv = 1e-6  # V/A, current sensitivity
-        else:
-            sens_cv = 1e-7
         print('Parameters for this experiment: \n')
         print(f'Scan rates: {scan_rate}  in (V/s)')
         stirring(plate, stirring_time=30)
-
         # OCP
-        print('Measuring OCP')
-        ocp = pstat.OCP(ttot=10, dt=0.01)
-        ocp.run()
-        ocp_data = pstat.LoadOCP('OCP', folder=child_filepath, model=model)
-        print('Finished measuring OCP\n')
-        print('Waiting 5 s')
-        time.sleep(5)
-        print('Finished waiting\n')
-
+        Eini=run_ocp(child_filepath)
         # EIS measurement
-        print('Measuring EIS at OCP and get Ru')
-        Eini = np.mean(ocp_data.E)  # which is used in EIS
-        #Eini=0.22
-        eis = pstat.EIS(Eini=Eini, fl=5e5, fh=1e6, amp=0.005, fileName='EIS', header='EIS for Ru')
-        eis.run()
-        time.sleep(5)
-        eis_data = pstat.LoadEIS('EIS', folder=child_filepath, model=model)
-        Ru = eis_data.rZ[np.argmax(eis_data.iZ)]  # get the Ru for IR compensation
-        print('Finished measuring EIS at OCP and get Ru\n')
-        print('Waiting 5 s')
-        time.sleep(5)
-        print('Finished waiting\n')
+        Ru =run_eis(child_filepath,Eini)
         if Ru_assigned == None:
-            Ru_list = np.arange(10, 60, 10) * Ru  # next time change it to starting from 9
+            print('Generating the test sequence of Ru based on the EIS result.')
+            Ru_list = np.arange(10, 60, 10) * Ru
             #Ru_list = np.append(Ru*10,Ru_list)
             Ru_list = np.append(Ru*1.5, Ru_list)
             Ru_list = np.append(Ru, Ru_list)
         else:
+            print('Generating the test sequence of Ru based on the prior knowledge of the Ru')
             Ru_list = sorted([Ru, Ru*2, Ru_assigned*0.8, Ru_assigned, Ru_assigned*1.2])
         # CV measurement
         if pos_feedback==True:
+            print('IR correction based on positive feedback')
             tables = pd.DataFrame(columns=['Ru', 'E_c_p', 'E_a_p', 'deltaE', 'Oscillation', 'Step'])
             # step one
             peak_sep = []
@@ -234,17 +263,11 @@ def cv_at_one_pH(c_Os,  c_buffer, pH, Realv, assigned_rates=None,new_solution=Fa
                 step = 1
                 osci = 0
                 print(f'Measuring CV at {scan_rate} V/s with compensated Ru = {Ru_list[j]}_Ohm')
-                fileName = f'{filename}_{k}{str(j).zfill(3)}_{int(1000 * scan_rate)}mVs_{round(Ru_list[j])} Ohm'
-                header = f'CVof{filename}_{scan_rate}Vs_{Ru_list[j]}_Ohm'
-                stirring(plate, 200, 10)
-                cv = pstat.CV(Eini=Eini_cv, Ev1=Ev1_cv, Ev2=Ev2_cv, Efin=Efin_cv, nSweeps=nSweeps_cv, dE=dE_cv, sr=scan_rate,
-                              sens=sens_cv, fileName=fileName, header=header)
-                cv.ircomp(Ru=Ru_list[j])  # Ru get from EIS
-                cv.run()
+                fileName, sens_cv=run_cv(Eini_assigned, E_window_len, scan_rate, file_title,k,j,Ru_list[j])
                 data = pstat.LoadCV(fileName, folder=child_filepath, model=model)
                 delta_E, peaks, E_c_p, E_a_p = Peak_est_during_measurement(data, scan_rate, sens_cv)
                 peak_sep = np.append(peak_sep, delta_E)
-                plot_CV_with_peaks(data, peaks, j,child_filepath, fileName)
+                plot_CV_with_peaks(data, peaks,child_filepath, fileName, j)
                 print('Finished measuring CV')
                 print('Waiting 5 s')
                 time.sleep(5)
@@ -270,17 +293,10 @@ def cv_at_one_pH(c_Os,  c_buffer, pH, Realv, assigned_rates=None,new_solution=Fa
                 step=2
                 old_Ru = next_Ru
                 print(f'Measuring CV at {scan_rate} V/s with compensated Ru = {next_Ru}_Ohm')
-                fileName = f'{filename}_{k}{str(i).zfill(3)}_{int(1000 * scan_rate)}mVs_{round(next_Ru)} Ohm'
-                #print(fileName)
-                header = f'CVof{filename}_{scan_rate}Vs_{next_Ru}_Ohm'
-                stirring(plate, 200, 10)
-                cv = pstat.CV(Eini=Eini_cv, Ev1=Ev1_cv, Ev2=Ev2_cv, Efin=Efin_cv, nSweeps=nSweeps_cv, dE=dE_cv, sr=scan_rate,
-                              sens=sens_cv, fileName=fileName, header=header)
-                cv.ircomp(Ru=next_Ru)  # Ru get from EIS
-                cv.run()
+                fileName, sens_cv = run_cv(Eini_assigned, E_window_len, scan_rate, file_title, k, i, next_Ru)
                 data = pstat.LoadCV(fileName, folder=child_filepath, model=model)
                 delta_E, peaks,E_c_p, E_a_p=Peak_est_during_measurement(data,scan_rate, sens_cv, step=2)
-                plot_CV_with_peaks(data,peaks,i, child_filepath, fileName)
+                plot_CV_with_peaks(data,peaks, child_filepath, fileName,i)
                 peak_sep = np.append(peak_sep, delta_E)
                 print('Finished measuring CV')
                 print('Waiting 5 s')
@@ -297,7 +313,7 @@ def cv_at_one_pH(c_Os,  c_buffer, pH, Realv, assigned_rates=None,new_solution=Fa
                     starting = next_Ru
                 tables.loc[len(tables.index)] = [old_Ru] + [E_c_p] + [E_a_p] + [abs(E_c_p - E_a_p)] + [oscillation] + [step]
                 next_Ru = (ending+starting) / 2
-                print("Next Ru to try:"+round(next_Ru, 3) +"Ohm")
+                print(f"Next Ru to try:{round(next_Ru, 3)}Ohm")
                 if (np.sum(tables.Oscillation[j:]) >=1)&(np.abs(tables['Ru'].iloc[-2] - tables['Ru'].iloc[-1]) <= max(1, Ru/100)) | (i > j + 6):
                     break
             try: print(f"The optimal Ru for IR compensation is: {tables[tables.Oscillation==0]['Ru'].iloc[-1]}")
@@ -309,14 +325,8 @@ def cv_at_one_pH(c_Os,  c_buffer, pH, Realv, assigned_rates=None,new_solution=Fa
                 Ru_optimal = np.append(Ru_optimal, tables['Ru'].iloc[-1])
                 Ru_opt_index = np.append(Ru_opt_index, tables.index[-1])
             print(f'Quality Control:\nMeasuring CV at {scan_rate} V/s with compensated Ru = {Ru}_Ohm')
-            fileName = f'{filename}_{k}{str(i + 1).zfill(3)}_{int(1000 * scan_rate)}mVs_{round(Ru)} Ohm'
-            fileName_orig = f'{filename}_{k}{str(0).zfill(3)}_{int(1000 * scan_rate)}mVs_{round(Ru)} Ohm'
-            header = f'CVof{filename}_{scan_rate}Vs_{Ru}_Ohm'
-            stirring(plate, 200, 10)
-            cv = pstat.CV(Eini=Eini_cv, Ev1=Ev1_cv, Ev2=Ev2_cv, Efin=Efin_cv, nSweeps=nSweeps_cv, dE=dE_cv, sr=scan_rate,
-                          sens=sens_cv, fileName=fileName, header=header)
-            cv.ircomp(Ru=Ru)  # Ru get from EIS
-            cv.run()
+            fileName, sens_cv = run_cv(Eini_assigned, E_window_len, scan_rate, file_title, k, i+1, Ru)
+            fileName_orig = f'{file_title}_{k}{str(0).zfill(3)}_{int(1000 * scan_rate)}mVs_{round(Ru)} Ohm'
             data = pstat.LoadCV(fileName, folder=child_filepath, model=model)
             p_1 = find_CVpeaks(data)
             data_orig=pstat.LoadCV(fileName_orig, folder=child_filepath, model=model)
@@ -325,7 +335,7 @@ def cv_at_one_pH(c_Os,  c_buffer, pH, Realv, assigned_rates=None,new_solution=Fa
             delta_E, peaks, E_c_p, E_a_p=Peak_est_during_measurement(data,scan_rate, sens_cv, 1)
             print(f'Peak separation: {delta_E}')
             peak_sep = np.append(peak_sep, delta_E)
-            plot_CV_with_peaks(data,peaks,i+1, child_filepath, fileName)
+            plot_CV_with_peaks(data,peaks, child_filepath, fileName,i+1)
             print('Finished measuring CV')
             print('Waiting 5 s')
             time.sleep(5)
@@ -349,35 +359,31 @@ def cv_at_one_pH(c_Os,  c_buffer, pH, Realv, assigned_rates=None,new_solution=Fa
                     #ca.run()
             polishing_any.append(polishing)
             tables.to_csv(f"{child_filepath}/Sum_polishing_{polishing}.csv", index=True)
-            recording_ir = pd.DataFrame({'Scan rates': scan_rates, 'Ru_comp': Ru_optimal, 'Ru_idx': Ru_opt_index})
-            recording_ir.to_csv(f'{sub_file_path}/Records_of_optimal_Ru.csv', index=False)
-            return recording_ir, sub_file_path, polishing_any
 
         else:
+            print('For slow scan rate, use intrinsic IR compensation')
             Ru_for_test=Ru_list[0]
             Ru_optimal = np.append(Ru_optimal, Ru_for_test)
             Ru_opt_index = np.append(Ru_opt_index, 0)
-            j=0
             print(f'Measuring CV at {scan_rate} V/s with compensated Ru = {Ru_for_test}_Ohm')
-            fileName = f'{filename}_{k}{str(j).zfill(3)}_{int(1000 * scan_rate)}mVs_{round(Ru_for_test)} Ohm'
-            header = f'CVof{filename}_{scan_rate}Vs_{Ru_for_test}_Ohm'
-            stirring(plate, 200, 10)
-            cv = pstat.CV(Eini=Eini_cv, Ev1=Ev1_cv, Ev2=Ev2_cv, Efin=Efin_cv, nSweeps=nSweeps_cv, dE=dE_cv,
-                          sr=scan_rate,
-                          sens=sens_cv, fileName=fileName, header=header)
-            cv.ircomp(Ru=Ru_for_test)  # Ru get from EIS
-            cv.run()
+            fileName, sens_cv = run_cv(Eini_assigned, E_window_len, scan_rate, file_title, k, 0, Ru_for_test)
             data = pstat.LoadCV(fileName, folder=child_filepath, model=model)
-            delta_E, peaks =Peak_est_during_measurement(data,scan_rate, sens_cv)
-            plot_CV_with_peaks(data, peaks,j,child_filepath, fileName)
+            delta_E, peaks,E_c_p, E_a_p =Peak_est_during_measurement(data,scan_rate, sens_cv)
+            plot_CV_with_peaks(data, peaks,child_filepath, fileName)
             print('Finished measuring CV')
             print('Waiting 5 s')
             time.sleep(5)
             print('Finished waiting\n')
             print('Not applicable to slow scans')
-            return pd.DataFrame({'Scan rates': scan_rates, 'Ru_comp': Ru_for_test * np.ones(len(scan_rates)),
-                                 'Ru_idx': 0}), sub_file_path, polishing_any
-            # one function including post-analysis of the collected data and return the kobs value
+    if pos_feedback==True:
+        recording_ir = pd.DataFrame({'Scan rates': scan_rates, 'Ru_comp': Ru_optimal, 'Ru_idx': Ru_opt_index})
+        recording_ir.to_csv(f'{sub_file_path}/Records_of_optimal_Ru.csv', index=False)
+
+        return recording_ir, sub_file_path, polishing_any
+    if pos_feedback==False:
+        return pd.DataFrame({'Scan rates': scan_rates, 'Ru_comp': Ru_for_test * np.ones(len(scan_rates)),
+                                     'Ru_idx': 0}), sub_file_path, polishing_any
+                # one function including post-analysis of the collected data and return the kobs value
 
 
 def kobs_analysis(sub_file_path, c_Os, assumption, paper_Dr, paper_Do,dmm=1):
@@ -445,7 +451,7 @@ def add_Os_to_buffer(Realv, c_Os_target, c_buffer_target, c_Os_stock=5):
 
 #%% experiment process:
 
-conditions =f'1mMOs_1mmGC_0.1MR-Bbuffer_pH' # including the complex name, the buffer type and the working electode
+conditions =f'1.4mMOs_1mmGC_0.1MR-Bbuffer_pH' # including the complex name, the buffer type and the working electode
 #conditions = input("Please name the filepath you want to save the data: \nNote: please at least include the complex, the buffer and the working electode")
 mainpath = f'C:/Data/preliminary/Os complex/parent/{conditions}'
 try:
@@ -460,7 +466,9 @@ except:
 datetime_str = str(datetime.datetime.now().isoformat(timespec='seconds')).replace(" ", "_").replace(":", "_")
 # from here need to read pH and do experiments, define single experiment under a known pH and do multiple CVs, saved in child path
 scan_rates=[1,10,20,100,200,800] #[1, 100, 200, 400, 800]
+scan_rates_2_rdx=[0.05,0.1,0.15,0.2]
 Eini_cv_pH2=0.65
+Eini_cv_pH2_2rdx=1
 columns1=np.append(['Volume', 'Complex_mM', 'Buffer_M', 'pH', 'kobs','r2'], scan_rates)
 records_total = pd.DataFrame(columns=columns1)
 
@@ -471,14 +479,16 @@ bubbling_N2(flow_controller, new_solution=True)
 pH_old = pH_reading(pH_ser)
 pH = correct_pH(pH_old)
 records_total.loc[len(records_total.index), ['Volume','Complex_mM','Buffer_M','pH']] = [Realv, c_Os, c_buffer, round(pH,2)]
+_,subfile, polishings=cv_at_one_pH(round(c_Os,2), round(c_buffer,2), round(pH,2), round(Realv,2), new_solution=True,assigned_rates=scan_rates_2_rdx, Ru_assigned=None,pos_feedback=False, Eini_assigned=get_estimated_E0(Eini_cv_pH2_2rdx, pH, 2), E_window_len=1.0)
 
-_,subfile, polishings=cv_at_one_pH(round(c_Os,2), round(c_buffer,2), round(pH,2), round(Realv,2), new_solution=True,assigned_rates=scan_rates, Ru_assigned=None,pos_feedback=True, Eini_assigned=round(Eini_cv_pH2-0.059*(pH-1.77),2))
+_,subfile, polishings=cv_at_one_pH(round(c_Os,2), round(c_buffer,2), round(pH,2), round(Realv,2), new_solution=True,assigned_rates=scan_rates, Ru_assigned=None,pos_feedback=True, Eini_assigned=get_estimated_E0(Eini_cv_pH2, pH), E_window_len=0.7)
 records_total.loc[records_total.index[-1],scan_rates] = polishings
+
 #k0, slope, r_2=kobs_analysis(subfile, c_Os, 'paper',5e-6, 5e-6, dmm=1)
 #records_total.loc[records_total.index[-1], ['kobs','r2']] = [k0, r_2]
 
 #%% doing the pH titration in one solution, high-throughput fashion
-while pH<12:
+while pH<11:
     if make_new_or_not(c_Os, Realv) == False:
         #Realv, c_Os, c_buffer, pH_ = remake_solutions(c_Os, c_buffer, flow_time=10, V_before=Realv,
         #                                             stock_type='diluted_base', new_solution=False, n_drops=1)
@@ -491,10 +501,18 @@ while pH<12:
         bubbling_N2(flow_controller, new_solution=False)
         pH_old = pH_reading(pH_ser)
         pH = correct_pH(pH_old)
-        _,subfile, polishings=cv_at_one_pH(round(c_Os,2), round(c_buffer,2), round(pH,2), round(Realv,2), new_solution=True,assigned_rates=scan_rates, Ru_assigned=None,pos_feedback=True, Eini_assigned=round(Eini_cv_pH2-0.059*(pH-1.77),2))
+        _, subfile, polishings = cv_at_one_pH(round(c_Os, 2), round(c_buffer, 2), round(pH, 2), round(Realv, 2),
+                                              new_solution=True, assigned_rates=scan_rates_2_rdx, Ru_assigned=None,
+                                              pos_feedback=False,
+                                              Eini_assigned=get_estimated_E0(Eini_cv_pH2_2rdx, pH, 2), E_window_len=1.0)
+
+        _, subfile, polishings = cv_at_one_pH(round(c_Os, 2), round(c_buffer, 2), round(pH, 2), round(Realv, 2),
+                                              new_solution=True, assigned_rates=scan_rates, Ru_assigned=None,
+                                              pos_feedback=True, Eini_assigned=get_estimated_E0(Eini_cv_pH2, pH),
+                                              E_window_len=0.7)
         records_total.loc[records_total.index[-1], scan_rates] = polishings
-        k0, slope, r_2 = kobs_analysis(subfile, c_Os, 'paper',6.1e-6, 5.1e-6,dmm=1)
-        records_total.loc[records_total.index[-1], ['kobs', 'r2']] = [k0, r_2]
+        #k0, slope, r_2 = kobs_analysis(subfile, c_Os, 'paper',6.1e-6, 5.1e-6,dmm=1)
+        #records_total.loc[records_total.index[-1], ['kobs', 'r2']] = [k0, r_2]
     else:
         print("New solution needs to be made")
         Realv, c_Os, c_buffer, pH=remake_solutions(2, 0.1, real_flow_rates_mlpers,new_solution=True)

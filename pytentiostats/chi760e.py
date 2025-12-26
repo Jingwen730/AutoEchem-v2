@@ -25,20 +25,20 @@ class CV:
                     '\nqt=' + str(qt) + '\nv=' + str(sr) + '\nsens=' + str(sens) + '\nflt1=3\nflt2=3\nflt3=3\nflt4=0\nflt5=0'
         self.body2 = self.body + \
                      '\nrun\nsave:' + self.fileName + '\ntsave:' + self.fileName
-        self.foot = '\n forcequit: yesiamsure\n'
+        self.foot = '\n forcequit: yesiamsure'
         self.text = self.head + self.body2 + self.foot
 
     def bipot(self, E2, sens2):
         self.body2 = self.body + \
                      '\ne2=' + str(E2) + '\nsens2=' + str(sens2) + '\ni2on' + \
                      '\nrun\nsave:' + self.fileName + '\ntsave:' + self.fileName
-        self.foot = '\n forcequit: yesiamsure\n'
+        self.foot = '\n forcequit: yesiamsure'
         self.text = self.head + self.body2 + self.foot
 
     def ircomp(self, Ru):
         self.body2 = self.body + '\nmir=' + str(Ru) + '\nircompon\n' + \
                      '\nrun\nsave:' + self.fileName + '\ntsave:' + self.fileName
-        self.foot = '\n forcequit: yesiamsure\n'
+        self.foot = '\n forcequit: yesiamsure'
         self.text = self.head + self.body2 + self.foot
 
 
@@ -58,14 +58,14 @@ class LSV:
                     '\nqt=' + str(qt) + '\nsens=' + str(sens)
         self.body2 = self.body + \
                      '\nrun\nsave:' + self.fileName + '\ntsave:' + self.fileName
-        self.foot = '\n forcequit: yesiamsure\n'
+        self.foot = '\n forcequit: yesiamsure'
         self.text = self.head + self.body2 + self.foot
 
     def bipot(self, E2, sens2):
         self.body2 = self.body + \
                      '\ne2=' + str(E2) + '\nsens2=' + str(sens2) + '\ni2on' + \
                      '\nrun\nsave:' + self.fileName + '\ntsave:' + self.fileName
-        self.foot = '\n forcequit: yesiamsure\n'
+        self.foot = '\n forcequit: yesiamsure'
         self.text = self.head + self.body2 + self.foot
 
 
@@ -85,14 +85,14 @@ class CA:
                     '\nsens=' + str(sens)
         self.body2 = self.body + \
                      '\nrun\nsave:' + self.fileName + '\ntsave:' + self.fileName
-        self.foot = '\n forcequit: yesiamsure\n'
+        self.foot = '\n forcequit: yesiamsure'
         self.text = self.head + self.body2 + self.foot
 
     def bipot(self, E2, sens2):
         self.body2 = self.body + \
                      '\ne2=' + str(E2) + '\nsens2=' + str(sens2) + '\ni2on' + \
                      '\nrun\nsave:' + self.fileName + '\ntsave:' + self.fileName
-        self.foot = '\n forcequit: yesiamsure\n'
+        self.foot = '\n forcequit: yesiamsure'
         self.text = self.head + self.body2 + self.foot
 
 
@@ -110,7 +110,7 @@ class OCP:
         self.body = 'tech=ocpt\nst=' + str(ttot) + '\neh=10' + \
                     '\nel=-10' + '\nsi=' + str(dt) + \
                     '\nrun\nsave:' + self.fileName + '\ntsave:' + self.fileName
-        self.foot = '\nforcequit: yesiamsure\n'
+        self.foot = '\nforcequit: yesiamsure'
         self.text = self.head + self.body + self.foot
 
 
@@ -138,7 +138,7 @@ class EIS:
         self.body2 = self.body + \
                      '\nrun\nsave:' + self.fileName + '\ntsave:' + self.fileName
 
-        self.foot = '\nforcequit: yesiamsure\n'
+        self.foot = '\nforcequit: yesiamsure'
         self.text = self.head + self.body2 + self.foot
 
 

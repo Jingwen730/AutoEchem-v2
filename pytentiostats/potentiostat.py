@@ -14,32 +14,7 @@ path = '.'
 
 
 # Function to run the external command and measure time
-def run_command_with_timer(command):
-    start_time = time.time()
 
-    # Start the external command using subprocess
-    process = subprocess.Popen(command, shell=True)
-
-    # Create a thread to measure the elapsed time
-    def measure_time():
-        while process.poll() is None:  # While the process is running
-            elapsed_time = time.time() - start_time
-            print(f"Elapsed Time: {elapsed_time:.2f} seconds", end='\r')
-            time.sleep(1)  # Update every 1 second
-
-    timer_thread = threading.Thread(target=measure_time)
-    timer_thread.daemon = True  # Allow the thread to be killed when the main program exits
-    timer_thread.start()
-
-    # Wait for the external command to complete
-    process.wait()
-
-    # Ensure the timer thread has finished
-    timer_thread.join()
-
-    # Print the final elapsed time
-    elapsed_time = time.time() - start_time
-    print(f"\nTotal Elapsed Time: {elapsed_time:.2f} seconds")
 
 
 
@@ -90,10 +65,47 @@ class Technique:
             param = ' /runmacro:\"' + folder_save + '/' + self.fileName + '.mcr\"'
             while os.path.isfile(folder_save + '/' + self.fileName + '.mcr')==False:
                 time.sleep(5)
-            run_command_with_timer(command + param)
+
+            #taskkill /F /IM chi760e.exe
+            self.run_command_with_timer(command + param, self.fileName)
+
+
+
             self.message(start=False)
         else:
             print('\nNo potentiostat selected. Aborting.')
+
+    def run_command_with_timer(self, command, filename):
+        start_time = time.time()
+
+        # Start the external command using subprocess
+        process = subprocess.Popen(command, shell=True)
+
+        # Create a thread to measure the elapsed time
+        def measure_time():
+            while process.poll() is None:  # While the process is running
+                elapsed_time = time.time() - start_time
+                print(f"Elapsed Time: {elapsed_time:.2f} seconds", end='\r')
+                time.sleep(1)  # Update every 1 second
+                while os.path.isfile(folder_save + '/' + self.fileName + '.txt') == False:
+                    time.sleep(1)
+                if os.system('tasklist | find "chi760e.exe"') == 0:
+                    os.system('taskkill /F /IM chi760e.exe')
+                print('Quit chi760e.exe')
+
+        timer_thread = threading.Thread(target=measure_time)
+        timer_thread.daemon = True  # Allow the thread to be killed when the main program exits
+        timer_thread.start()
+
+        # Wait for the external command to complete
+        process.wait()
+
+        # Ensure the timer thread has finished
+        timer_thread.join()
+
+        # Print the final elapsed time
+        elapsed_time = time.time() - start_time
+        print(f"\nTotal Elapsed Time: {elapsed_time:.2f} seconds")
 
     def message(self, start=True):
         if start:

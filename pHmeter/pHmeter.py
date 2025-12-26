@@ -86,5 +86,7 @@ def pH_reading(ser, time=40):
     return P_median
 time.sleep(5)
 #actual_slope, actual_intercept = pH_calibration(pH_ser)
-actual_slope = -0.056335  #-0.0552
-actual_intercept = 0.379865  #0.3963
+#actual_slope = -0.056335  #-0.0552
+#actual_intercept = 0.379865  #0.3963
+#actual_slope = orig_slope
+#actual_intercept=orig_intercept

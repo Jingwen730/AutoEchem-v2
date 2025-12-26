@@ -3,14 +3,14 @@ import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.signal import savgol_filter, find_peaks
-def plot_CV_with_peaks(data:pstat.LoadCV, peaks,fig_idx, savepath, savename):
+def plot_CV_with_peaks(data:pstat.LoadCV,peaks, savepath, savename,fig_idx=1):
     plt.figure(fig_idx)
     plt.plot(data.E, data.i)
     plt.scatter(data.E[peaks], data.i[peaks], marker='x', color='red')
     plt.xlabel('$E$ vs Ag/AgCl / V')
     plt.ylabel('$i$ / A')
     plt.tight_layout()
-    plt.savefig(savepath+ '/' + savename + '.png')
+    plt.savefig(f"{savepath}/{savename}.png")
     plt.clf()
     plt.close()
 
